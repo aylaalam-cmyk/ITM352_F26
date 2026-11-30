@@ -21,7 +21,8 @@ response = client.chat.completions.create(
     messages=my_messages
 )
 print("First response:")
-print(response.choices[0].message.content)
+saved_response = response.choices[0].message.content
+print(saved_response)
 
 second_message = [
     {"role": "user", "content": "What is my name?"}
@@ -36,4 +37,12 @@ print(response.choices[0].message.content)
 
 response = client.chat.completions.create(
     model=MODEL,
-    messages=[{"role": "user", "content": "Nice to meet you, Mahea. What is your favorite color?"}]
+    messages=[
+        {"role": "user", "content": user_messages},
+        {"role": "assistant", "content": saved_response},
+        {"role": "user", "content": "What is my name?"}
+    ]
+)
+
+print("Third response (with memory):")
+print(response.choices[0].message.content)
