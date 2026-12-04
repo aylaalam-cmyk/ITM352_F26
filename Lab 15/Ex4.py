@@ -30,6 +30,7 @@ while True:
     print(f"Assistant: {reply}")
 
     messages.append({"role": "assistant", "content": reply})
+    print(len(messages))
     # 1. Exit if the user types quit
     # 2. Append the user's message to messages
     # 3. Call client.chat.completions.create() with the full messages list
