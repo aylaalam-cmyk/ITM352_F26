@@ -28,9 +28,66 @@
         "#50b96e",
         "#e65a5a",
     ];
-    const obstacleSpacings = [300, 300, 300, 100, 300, 300];
+    const minObstacleGap = 150;
+    const maxObstacleGap = 300;
+    const obstacleHeights = obstacleSizes.map(([, obstacleHeight]) => obstacleHeight);
+    const scoreStorageKey = "kpopRunnerScoreHistory";
     const playerImage = new Image();
     playerImage.src = window.KPOP_RUNNER_PLAYER_IMAGE;
+
+    function loadScoreData() {
+        try {
+            const savedData = window.localStorage.getItem(scoreStorageKey);
+            if (savedData === null) {
+                return { bestScore: 0, history: [], available: true };
+            }
+
+            const parsedData = JSON.parse(savedData);
+            if (
+                !parsedData
+                || !Number.isSafeInteger(parsedData.bestScore)
+                || parsedData.bestScore < 0
+                || !Array.isArray(parsedData.history)
+                || !parsedData.history.every(
+                    (savedScore) => Number.isSafeInteger(savedScore) && savedScore >= 0
+                )
+            ) {
+                throw new Error("Saved score data has an invalid format.");
+            }
+
+            return {
+                bestScore: parsedData.history.reduce(
+                    (best, savedScore) => Math.max(best, savedScore),
+                    parsedData.bestScore
+                ),
+                history: parsedData.history,
+                available: true,
+            };
+        } catch (error) {
+            console.error("Could not load saved game scores:", error);
+            return { bestScore: 0, history: [], available: false };
+        }
+    }
+
+    function saveCompletedScore() {
+        scoreData.history.push(score);
+        scoreData.bestScore = Math.max(scoreData.bestScore, score);
+
+        try {
+            window.localStorage.setItem(
+                scoreStorageKey,
+                JSON.stringify({
+                    bestScore: scoreData.bestScore,
+                    history: scoreData.history,
+                })
+            );
+            return true;
+        } catch (error) {
+            console.error("Could not save game score history:", error);
+            scoreData.available = false;
+            return false;
+        }
+    }
 
     let playerY;
     let velocityY;
@@ -38,27 +95,41 @@
     let gameOver;
     let obstacles;
     let previousFrameTime;
+    let score = 0;
+    const scoreData = loadScoreData();
+
+    function randomInteger(minimum, maximum) {
+        return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
+    }
+
+    function randomObstacleHeight() {
+        return obstacleHeights[randomInteger(0, obstacleHeights.length - 1)];
+    }
 
     function resetGame() {
         playerY = groundY;
         velocityY = 0;
         jumping = false;
         gameOver = false;
+        score = 0;
         previousFrameTime = 0;
 
         let obstacleX = 500;
-        obstacles = obstacleSizes.map(([obstacleWidth, obstacleHeight], index) => {
+        obstacles = obstacleSizes.map(([obstacleWidth]) => {
+            const obstacleHeight = randomObstacleHeight();
             const obstacle = {
                 x: obstacleX,
                 y: groundY + playerSize - obstacleHeight,
                 width: obstacleWidth,
                 height: obstacleHeight,
             };
-            obstacleX += obstacleSpacings[index];
+            obstacleX += obstacleWidth + randomInteger(minObstacleGap, maxObstacleGap);
             return obstacle;
         });
 
-        status.textContent = "Ready! Press Space to jump.";
+        status.textContent = scoreData.available
+            ? "Ready! Press Space to jump."
+            : "Score history unavailable; scores will only last this visit.";
     }
 
     function jump() {
@@ -91,9 +162,14 @@
         for (let index = 0; index < obstacles.length; index += 1) {
             const obstacle = obstacles[index];
             if (obstacle.x + obstacle.width < 0) {
+                score += 1;
                 const previousIndex = (index - 1 + obstacles.length) % obstacles.length;
                 const previousObstacle = obstacles[previousIndex];
-                obstacle.x = previousObstacle.x + obstacleSpacings[previousIndex];
+                obstacle.height = randomObstacleHeight();
+                obstacle.y = groundY + playerSize - obstacle.height;
+                obstacle.x = previousObstacle.x
+                    + previousObstacle.width
+                    + randomInteger(minObstacleGap, maxObstacleGap);
             }
         }
 
@@ -112,7 +188,10 @@
 
         if (hit) {
             gameOver = true;
-            status.textContent = "Game over! Press R or restart to play again.";
+            const saved = saveCompletedScore();
+            status.textContent = saved
+                ? "Game over! Press R or restart to play again."
+                : "Game over! Score history could not be saved on this browser.";
         }
     }
 
@@ -124,6 +203,14 @@
         context.fillStyle = "#282837";
         context.font = "bold 22px Segoe UI, Arial, sans-serif";
         context.fillText("K-pop Runner  |  SPACE to jump", 20, 34);
+        context.font = "bold 18px Segoe UI, Arial, sans-serif";
+        context.textAlign = "right";
+        context.fillText(
+            `Score: ${score}  Best: ${scoreData.bestScore}`,
+            width - 20,
+            32
+        );
+        context.textAlign = "start";
 
         context.strokeStyle = "#2d2d37";
         context.lineWidth = 3;
@@ -151,11 +238,17 @@
 
         if (gameOver) {
             context.fillStyle = "rgba(255, 255, 255, 0.85)";
-            context.fillRect(100, 105, 600, 70);
+            context.fillRect(100, 105, 600, 80);
             context.fillStyle = "#8d1737";
             context.font = "bold 30px Segoe UI, Arial, sans-serif";
             context.textAlign = "center";
-            context.fillText("Game over! Press R to restart", width / 2, 150);
+            context.fillText("Game over! Press R to restart", width / 2, 137);
+            context.font = "18px Segoe UI, Arial, sans-serif";
+            context.fillText(
+                `Score: ${score}  Best: ${scoreData.bestScore}`,
+                width / 2,
+                168
+            );
             context.textAlign = "start";
         }
     }

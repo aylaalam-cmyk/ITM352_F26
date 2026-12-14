@@ -1,6 +1,8 @@
 import json
 import os
 import random
+import threading
+import webbrowser
 from pathlib import Path
 
 from flask import (
@@ -223,4 +225,8 @@ def game_player_photo():
 
 
 if __name__ == "__main__":
+    threading.Timer(
+        1,
+        lambda: webbrowser.open_new("http://127.0.0.1:5000"),
+    ).start()
     app.run(debug=True)
