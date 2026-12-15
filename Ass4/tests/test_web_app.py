@@ -2,6 +2,7 @@ import sys
 import unittest
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -95,6 +96,7 @@ class IdolMatchingTests(unittest.TestCase):
             self.assertIn(b'name="idol"', response.data)
             self.assertIn(b'onchange="this.form.submit()"', response.data)
             self.assertIn(b'target="_blank"', response.data)
+            self.assertNotIn(b'type="file"', response.data)
 
             selected_response = client.get(
                 "/results",
@@ -119,6 +121,50 @@ class IdolMatchingTests(unittest.TestCase):
                 failed_response.data,
             )
 
+    def test_named_default_images_are_selected_for_each_idol(self):
+        image_contents = {
+            "BTS:Jin": b"jin character",
+            "BTS:J-Hope": b"j-hope character",
+        }
+        image_filenames = {
+            "BTS:Jin": "jin_photo.png",
+            "BTS:J-Hope": "j_hope_photo.png",
+        }
+        client = game.app.test_client()
+
+        with TemporaryDirectory() as temporary_directory:
+            image_directory = Path(temporary_directory) / "idol_photos"
+            image_directory.mkdir()
+            for idol_id, filename in image_filenames.items():
+                (image_directory / filename).write_bytes(image_contents[idol_id])
+
+            with patch.object(game, "DEFAULT_IDOL_IMAGE_DIR", image_directory):
+                with client.session_transaction() as browser_session:
+                    browser_session["username"] = "default-image-user"
+                    browser_session["quiz_finished"] = True
+
+                for idol_id, expected_contents in image_contents.items():
+                    game_page = client.get(
+                        "/game",
+                        query_string={"idol": idol_id},
+                    )
+                    self.assertEqual(game_page.status_code, 200)
+                    with game.app.test_request_context():
+                        expected_image_url = game.url_for(
+                            "game_player_photo",
+                            idol=idol_id,
+                        )
+                    self.assertIn(expected_image_url.encode(), game_page.data)
+
+                    response = client.get(
+                        "/game/player-photo",
+                        query_string={"idol": idol_id},
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.data, expected_contents)
+                    response.close()
+
+                self.assertEqual(client.post("/idol-image/upload").status_code, 404)
 
 if __name__ == "__main__":
     unittest.main()

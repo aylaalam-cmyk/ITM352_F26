@@ -33,7 +33,12 @@
     const obstacleHeights = obstacleSizes.map(([, obstacleHeight]) => obstacleHeight);
     const scoreStorageKey = "kpopRunnerScoreHistory";
     const playerImage = new Image();
-    playerImage.src = window.KPOP_RUNNER_PLAYER_IMAGE;
+    if (window.KPOP_RUNNER_PLAYER_IMAGE) {
+        playerImage.src = window.KPOP_RUNNER_PLAYER_IMAGE;
+        playerImage.addEventListener("error", () => {
+            status.textContent = "The selected character image could not be loaded.";
+        });
+    }
 
     function loadScoreData() {
         try {
@@ -230,7 +235,19 @@
         });
 
         if (playerImage.complete && playerImage.naturalWidth > 0) {
-            context.drawImage(playerImage, playerX, playerY, playerSize, playerSize);
+            const imageScale = Math.min(
+                playerSize / playerImage.naturalWidth,
+                playerSize / playerImage.naturalHeight
+            );
+            const imageWidth = playerImage.naturalWidth * imageScale;
+            const imageHeight = playerImage.naturalHeight * imageScale;
+            context.drawImage(
+                playerImage,
+                playerX + (playerSize - imageWidth) / 2,
+                playerY + (playerSize - imageHeight) / 2,
+                imageWidth,
+                imageHeight
+            );
         } else {
             context.fillStyle = "#a52c71";
             context.fillRect(playerX, playerY, playerSize, playerSize);

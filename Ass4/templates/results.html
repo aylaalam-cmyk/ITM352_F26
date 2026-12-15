@@ -64,6 +64,16 @@
                 This is not one of the closest matches available.
             {% endif %}
         </p>
+        {% if selected_image_url %}
+            <img class="idol-image-preview"
+                src="{{ selected_image_url }}"
+                alt="Character image for {{ selected_match.name }}">
+        {% else %}
+            <p>
+                No image is available yet. Add
+                <code>Ass4pt2/Ass4/static/idol_photos/{{ selected_default_image_filename }}</code>.
+            </p>
+        {% endif %}
     {% else %}
         <p class="error" role="alert">
             No idol MBTI profiles could be loaded. Please refresh the page to try again.
@@ -79,7 +89,8 @@
         {% endfor %}.
     </p>
     <div class="result-actions">
-        <a class="button" href="{{ url_for('game') }}">Play K-pop Runner</a>
+        <a class="button"
+            href="{{ url_for('game', idol=selected_match.id) }}">Play K-pop Runner</a>
         <a class="button button-secondary" href="{{ url_for('start_quiz') }}">Take the quiz again</a>
     </div>
 {% endblock %}

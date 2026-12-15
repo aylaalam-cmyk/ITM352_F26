@@ -33,6 +33,7 @@ app.register_blueprint(auth)
 DATA_DIR = Path(__file__).resolve().parent
 USER_MBTI_FILE = DATA_DIR / "user_mbti.json"
 MBTI_FILE = DATA_DIR / "mbti.json"
+DEFAULT_IDOL_IMAGE_DIR = DATA_DIR / "static" / "idol_photos"
 
 DIMENSIONS = {
     "EI": ("E", "I"),
@@ -114,6 +115,23 @@ def save_user_mbti(username, user_mbti):
     all_user_mbti[username] = user_mbti
     with USER_MBTI_FILE.open("w", encoding="utf-8") as file:
         json.dump(all_user_mbti, file, indent=4)
+
+
+def get_default_idol_image_filename(idol_id):
+    _, separator, member_name = idol_id.partition(":")
+    if not separator:
+        return None
+    member_slug = re.sub(r"[^a-z0-9]+", "_", member_name.casefold()).strip("_")
+    if not member_slug:
+        return None
+    return f"{member_slug}_photo.png"
+
+
+def get_default_idol_image_path(idol_id):
+    filename = get_default_idol_image_filename(idol_id)
+    if filename is None:
+        return None
+    return DEFAULT_IDOL_IMAGE_DIR / filename
 
 
 def get_winning_letters(user_mbti):
@@ -316,6 +334,8 @@ def results():
                 idol_options=[],
                 selected_match=None,
                 best_distance=None,
+                selected_image_url=None,
+                selected_default_image_filename=None,
                 scrape_errors=scrape_errors,
                 sources=KPROFILES_SOURCES,
             ),
@@ -336,6 +356,17 @@ def results():
             idol for idol in idol_options if idol["distance"] == best_distance
         )
 
+    selected_default_image_filename = get_default_idol_image_filename(
+        selected_match["id"],
+    )
+    selected_image_path = get_default_idol_image_path(selected_match["id"])
+    selected_image_url = None
+    if selected_image_path is not None and selected_image_path.is_file():
+        selected_image_url = url_for(
+            "game_player_photo",
+            idol=selected_match["id"],
+        )
+
     return render_template(
         "results.html",
         result_type=result_type,
@@ -344,6 +375,8 @@ def results():
         idol_options=idol_options,
         selected_match=selected_match,
         best_distance=best_distance,
+        selected_image_url=selected_image_url,
+        selected_default_image_filename=selected_default_image_filename,
         scrape_errors=scrape_errors,
         sources=KPROFILES_SOURCES,
     )
@@ -354,7 +387,33 @@ def results():
 def game():
     if not session.get("quiz_finished"):
         return redirect(url_for("home"))
-    return render_template("game.html", player_image_url=url_for("game_player_photo"))
+
+    idol_id = request.args.get("idol")
+    player_image_url = url_for("game_player_photo")
+    player_image_error = None
+    if idol_id:
+        group = idol_id.partition(":")[0]
+        if group not in KPROFILES_SOURCES:
+            abort(400, description="Choose a member from the idol list.")
+        image_path = get_default_idol_image_path(idol_id)
+        if image_path is None or not image_path.is_file():
+            player_image_url = None
+            default_filename = get_default_idol_image_filename(idol_id)
+            if default_filename is None:
+                player_image_error = "No named character image is available for this idol."
+            else:
+                player_image_error = (
+                    f"No image is assigned yet. Add {default_filename} to "
+                    r"Ass4pt2\Ass4\static\idol_photos."
+                )
+        else:
+            player_image_url = url_for("game_player_photo", idol=idol_id)
+
+    return render_template(
+        "game.html",
+        player_image_url=player_image_url,
+        player_image_error=player_image_error,
+    )
 
 
 @app.route("/game/player-photo")
@@ -362,7 +421,19 @@ def game():
 def game_player_photo():
     if not session.get("quiz_finished"):
         return redirect(url_for("home"))
-    return send_from_directory(DATA_DIR, "my_photo.png")
+
+    idol_id = request.args.get("idol")
+    if not idol_id:
+        return send_from_directory(DATA_DIR, "my_photo.png")
+
+    image_path = get_default_idol_image_path(idol_id)
+    if image_path is None or not image_path.is_file():
+        abort(404, description="No image is available for this idol.")
+
+    response = send_from_directory(DEFAULT_IDOL_IMAGE_DIR, image_path.name)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 if __name__ == "__main__":

@@ -6,6 +6,9 @@
     <p class="eyebrow">BONUS GAME</p>
     <h1>K-pop Runner</h1>
     <p>Press <strong>Space</strong> or tap the game to jump over the blocks. Press <strong>R</strong> or use the button to restart after a collision.</p>
+    {% if player_image_error %}
+        <p class="error" role="alert">{{ player_image_error }}</p>
+    {% endif %}
     <div class="game-canvas-wrap">
         <canvas id="runner-game" width="800" height="300" aria-label="K-pop Runner game"></canvas>
     </div>
