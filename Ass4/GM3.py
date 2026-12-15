@@ -48,6 +48,8 @@ player_img = pygame.image.load(str(player_image_path)).convert_alpha()
 player_img = pygame.transform.scale(player_img, (PLAYER_SIZE, PLAYER_SIZE))
 
 
+# File I/O: read score_history.json and validate its saved scores before play.
+# Keep the high score at least as large as the best score in the history.
 def load_score_history():
     if not SCORE_HISTORY_FILE.exists():
         return {"high_score": 0, "history": []}
@@ -73,6 +75,8 @@ def load_score_history():
     return score_data
 
 
+# File I/O: after a game ends, append its score and write the history and new
+# high score back to score_history.json.
 def save_completed_score(score_data, score):
     score_data["history"].append(score)
     score_data["high_score"] = max(score_data["high_score"], score)

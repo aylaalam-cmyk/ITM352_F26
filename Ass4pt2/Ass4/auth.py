@@ -9,6 +9,7 @@ auth = Blueprint("auth", __name__)
 USERS_FILE = Path(__file__).resolve().parent / "users.json"
 
 
+# File I/O: read users.json so sign-in can check saved account credentials.
 def load_users():
     if not USERS_FILE.exists():
         return {}
@@ -16,6 +17,7 @@ def load_users():
         return json.load(file)
 
 
+# File I/O: write account records to users.json after registration.
 def save_users(users):
     with USERS_FILE.open("w", encoding="utf-8") as file:
         json.dump(users, file, indent=4)

@@ -89,6 +89,8 @@ def opposite_letter(letter):
         if other_letter != letter
     )
 
+# File I/O: read the JSON configuration once at startup for quiz questions,
+# answer choices, MBTI descriptions, and letter definitions.
 with MBTI_FILE.open(encoding="utf-8") as file:
     MBTI_CONFIG = json.load(file)
 
@@ -103,6 +105,7 @@ def empty_user_mbti():
     }
 
 
+# File I/O: read every user's saved answer totals from user_mbti.json.
 def load_all_user_mbti():
     with USER_MBTI_FILE.open(encoding="utf-8") as file:
         return json.load(file)
@@ -112,6 +115,8 @@ def load_user_mbti(username):
     return load_all_user_mbti()[username]
 
 
+# File I/O: update one user's entry, then write the full score dictionary back
+# to JSON so their answers remain available after they sign in again.
 def save_user_mbti(username, user_mbti):
     all_user_mbti = load_all_user_mbti()
     all_user_mbti[username] = user_mbti
@@ -130,6 +135,7 @@ def get_default_idol_image_filename(idol_id):
 
 
 def get_default_idol_image_path(idol_id):
+    # Resolve the selected member's PNG from the shared image folder.
     filename = get_default_idol_image_filename(idol_id)
     if filename is None:
         return None
@@ -150,6 +156,8 @@ def get_default_idol_image_path(idol_id):
     return image_path
 
 
+# Data analysis: compare answer totals in each MBTI pair and choose the higher
+# one. If totals tie, max() uses the first letter in that pair.
 def get_winning_letters(user_mbti):
     return {
         dimension: max(
@@ -159,7 +167,7 @@ def get_winning_letters(user_mbti):
         for dimension, letters in DIMENSIONS.items()
     }
 
-
+# Reuse scraped profiles for one hour to avoid repeatedly requesting the site.
 def scrape_group_idols(group, source_url):
     now = time.monotonic()
     cached_profiles = SCRAPE_CACHE.get(group)
@@ -171,6 +179,8 @@ def scrape_group_idols(group, source_url):
     return idols
 
 
+# Web scraping: fetch KProfiles HTML, parse its visible text, and extract each
+# member's stage name and one or more reported MBTI types.
 def _scrape_group_idols(group, source_url):
     request = Request(
         source_url,
@@ -226,6 +236,9 @@ def _scrape_group_idols(group, source_url):
     return idols
 
 
+# Data analysis: compare the user's four letters with every reported idol type.
+# Each mismatch adds one point; an idol's closest reported type is its distance.
+# The lowest distance is the best match, with zero meaning an exact match.
 def score_idols(result_type, idols):
     scored_idols = []
     for idol in idols:
@@ -486,6 +499,7 @@ def game_player_photo():
     if image_path is None or not image_path.is_file():
         abort(404, description="No image is available for this idol.")
 
+    # File I/O: send the selected idol's local PNG file to the game page.
     response = send_from_directory(image_path.parent, image_path.name)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "private, no-store"

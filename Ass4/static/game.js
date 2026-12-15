@@ -40,6 +40,8 @@
         });
     }
 
+    // Browser storage: read and validate this browser's saved score history
+    // and best score; persistence is disabled if storage cannot be read.
     function loadScoreData() {
         try {
             const savedData = window.localStorage.getItem(scoreStorageKey);
@@ -74,6 +76,8 @@
         }
     }
 
+    // Browser storage: save the completed score and updated best score in
+    // localStorage, so they persist in this browser between visits.
     function saveCompletedScore() {
         scoreData.history.push(score);
         scoreData.bestScore = Math.max(scoreData.bestScore, score);
