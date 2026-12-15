@@ -242,6 +242,17 @@ def score_idols(result_type, idols):
     return scored_idols, best_distance
 
 
+def scrape_all_idols():
+    idols = []
+    scrape_errors = []
+    for group, source_url in KPROFILES_SOURCES.items():
+        try:
+            idols.extend(scrape_group_idols(group, source_url))
+        except IdolScrapeError as error:
+            scrape_errors.append(str(error))
+    return idols, scrape_errors
+
+
 @app.route("/")
 def home():
     return render_template("index.html", username=session.get("username"))
@@ -317,6 +328,46 @@ def submit():
     return redirect(url_for("quiz"))
 
 
+@app.route("/play")
+@login_required
+def choose_game_idol():
+    user_mbti = load_all_user_mbti().get(session["username"])
+    result_type = None
+    matched_idol = None
+
+    idols, scrape_errors = scrape_all_idols()
+    if idols and user_mbti is not None:
+        result_type = "".join(get_winning_letters(user_mbti).values())
+        idol_options, best_distance = score_idols(result_type, idols)
+        matched_idol = next(
+            idol for idol in idol_options if idol["distance"] == best_distance
+        )
+    else:
+        idol_options = idols
+
+    if not idols:
+        return (
+            render_template(
+                "play.html",
+                result_type=result_type,
+                matched_idol=None,
+                idol_options=[],
+                scrape_errors=scrape_errors,
+                sources=KPROFILES_SOURCES,
+            ),
+            503,
+        )
+
+    return render_template(
+        "play.html",
+        result_type=result_type,
+        matched_idol=matched_idol,
+        idol_options=idol_options,
+        scrape_errors=scrape_errors,
+        sources=KPROFILES_SOURCES,
+    )
+
+
 @app.route("/results")
 @login_required
 def results():
@@ -332,13 +383,7 @@ def results():
         for letter in result_type
     ]
 
-    idols = []
-    scrape_errors = []
-    for group, source_url in KPROFILES_SOURCES.items():
-        try:
-            idols.extend(scrape_group_idols(group, source_url))
-        except IdolScrapeError as error:
-            scrape_errors.append(str(error))
+    idols, scrape_errors = scrape_all_idols()
 
     if not idols:
         return (
@@ -401,29 +446,27 @@ def results():
 @app.route("/game")
 @login_required
 def game():
-    if not session.get("quiz_finished"):
-        return redirect(url_for("home"))
-
     idol_id = request.args.get("idol")
-    player_image_url = url_for("game_player_photo")
+    if not idol_id:
+        return redirect(url_for("choose_game_idol"))
+
+    player_image_url = None
     player_image_error = None
-    if idol_id:
-        group = idol_id.partition(":")[0]
-        if group not in KPROFILES_SOURCES:
-            abort(400, description="Choose a member from the idol list.")
-        image_path = get_default_idol_image_path(idol_id)
-        if image_path is None or not image_path.is_file():
-            player_image_url = None
-            filename = get_default_idol_image_filename(idol_id)
-            if filename is None:
-                player_image_error = "No named character image is available for this idol."
-            else:
-                player_image_error = (
-                    f"No image is assigned yet. Add {filename} to "
-                    r"Ass4pt2\Ass4\static\idol_photos."
-                )
+    group = idol_id.partition(":")[0]
+    if group not in KPROFILES_SOURCES:
+        abort(400, description="Choose a member from the idol list.")
+    image_path = get_default_idol_image_path(idol_id)
+    if image_path is None or not image_path.is_file():
+        filename = get_default_idol_image_filename(idol_id)
+        if filename is None:
+            player_image_error = "No named character image is available for this idol."
         else:
-            player_image_url = url_for("game_player_photo", idol=idol_id)
+            player_image_error = (
+                f"No image is assigned yet. Add {filename} to "
+                r"Ass4pt2\Ass4\static\idol_photos."
+            )
+    else:
+        player_image_url = url_for("game_player_photo", idol=idol_id)
 
     return render_template(
         "game.html",
@@ -435,12 +478,9 @@ def game():
 @app.route("/game/player-photo")
 @login_required
 def game_player_photo():
-    if not session.get("quiz_finished"):
-        return redirect(url_for("home"))
-
     idol_id = request.args.get("idol")
     if not idol_id:
-        return send_from_directory(DATA_DIR, "my_photo.png")
+        return redirect(url_for("choose_game_idol"))
 
     image_path = get_default_idol_image_path(idol_id)
     if image_path is None or not image_path.is_file():

@@ -121,6 +121,64 @@ class IdolMatchingTests(unittest.TestCase):
                 failed_response.data,
             )
 
+    def test_signed_in_user_can_retake_test_or_play_an_idol(self):
+        idols_by_group = {
+            "CORTIS": [
+                {"id": "CORTIS:Martin", "group": "CORTIS", "name": "Martin", "types": ["ENFP"]},
+            ],
+            "ILLIT": [
+                {"id": "ILLIT:Yunah", "group": "ILLIT", "name": "Yunah", "types": ["ENFP"]},
+            ],
+            "BTS": [
+                {"id": "BTS:Jin", "group": "BTS", "name": "Jin", "types": ["INTP"]},
+            ],
+        }
+        user_mbti = {
+            "EI": {"E": 1, "I": 0},
+            "SN": {"S": 0, "N": 1},
+            "TF": {"T": 0, "F": 1},
+            "JP": {"J": 1, "P": 0},
+        }
+        client = game.app.test_client()
+
+        with (
+            patch.object(game, "load_all_user_mbti", return_value={"test-user": user_mbti}),
+            patch.object(
+                game,
+                "scrape_group_idols",
+                side_effect=lambda group, source_url: idols_by_group[group],
+            ),
+        ):
+            with client.session_transaction() as browser_session:
+                browser_session["username"] = "test-user"
+
+            home_response = client.get("/")
+            self.assertIn(b"Retake the MBTI test", home_response.data)
+            self.assertIn(b'href="/play"', home_response.data)
+
+            play_response = client.get("/play")
+            self.assertEqual(play_response.status_code, 200)
+            self.assertIn(b"Your closest idol match is Martin", play_response.data)
+            self.assertIn(b"BTS \xe2\x80\x94 Jin", play_response.data)
+            self.assertIn(b'target="_blank"', play_response.data)
+
+            selected_game = client.get(
+                "/game",
+                query_string={"idol": "ILLIT:Yunah"},
+            )
+            self.assertEqual(selected_game.status_code, 200)
+            selected_image = client.get(
+                "/game/player-photo",
+                query_string={"idol": "ILLIT:Yunah"},
+            )
+            self.assertEqual(selected_image.status_code, 200)
+            selected_image.close()
+
+            with patch.object(game, "load_all_user_mbti", return_value={}):
+                first_time_play = client.get("/play")
+            self.assertEqual(first_time_play.status_code, 200)
+            self.assertIn(b"Choose any idol to play", first_time_play.data)
+
     def test_named_default_images_are_selected_for_each_idol(self):
         image_contents = {
             "BTS:Jin": b"jin character",
