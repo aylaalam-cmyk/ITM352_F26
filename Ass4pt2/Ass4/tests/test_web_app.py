@@ -212,6 +212,8 @@ class IdolMatchingTests(unittest.TestCase):
                 query_string={"idol": "ILLIT:Yunah"},
             )
             self.assertEqual(selected_game.status_code, 200)
+            self.assertIn(b'href="/play"', selected_game.data)
+            self.assertIn(b"Choose a different idol", selected_game.data)
             selected_image = client.get(
                 "/game/player-photo",
                 query_string={"idol": "ILLIT:Yunah"},

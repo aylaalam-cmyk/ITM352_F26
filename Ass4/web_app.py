@@ -493,8 +493,9 @@ def game_player_photo():
 
 
 if __name__ == "__main__":
-    threading.Timer(
-        1,
-        lambda: webbrowser.open_new("http://127.0.0.1:5000"),
-    ).start()
+    if os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        threading.Timer(
+            1,
+            lambda: webbrowser.open_new("http://127.0.0.1:5000"),
+        ).start()
     app.run(debug=True)
