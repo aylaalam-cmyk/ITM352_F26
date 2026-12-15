@@ -172,16 +172,18 @@ class IdolMatchingTests(unittest.TestCase):
             "BTS:J-Hope": b"j-hope character",
         }
         image_filenames = {
-            "BTS:Jin": "jin_photo.png",
-            "BTS:J-Hope": "j_hope_photo.png",
+            "BTS:Jin": "jin.BTS.png",
+            "BTS:J-Hope": "jhope.BTS.png",
         }
         client = game.app.test_client()
 
         with TemporaryDirectory() as temporary_directory:
             image_directory = Path(temporary_directory) / "idol_photos"
-            image_directory.mkdir()
+            (image_directory / "png").mkdir(parents=True)
             for idol_id, filename in image_filenames.items():
-                (image_directory / filename).write_bytes(image_contents[idol_id])
+                (image_directory / "png" / filename).write_bytes(
+                    image_contents[idol_id],
+                )
 
             with (
                 patch.object(game, "DEFAULT_IDOL_IMAGE_DIR", image_directory),
@@ -212,6 +214,33 @@ class IdolMatchingTests(unittest.TestCase):
                     response.close()
 
                 self.assertEqual(client.post("/idol-image/upload").status_code, 404)
+
+    def test_existing_idol_pngs_match_every_mbti_option(self):
+        idol_ids = [
+            "CORTIS:James",
+            "CORTIS:Juhoon",
+            "CORTIS:Martin",
+            "CORTIS:Seonghyeon",
+            "CORTIS:Keonho",
+            "ILLIT:Yunah",
+            "ILLIT:Wonhee",
+            "ILLIT:Moka",
+            "ILLIT:Minju",
+            "ILLIT:Iroha",
+            "BTS:V",
+            "BTS:Suga",
+            "BTS:RM",
+            "BTS:Jungkook",
+            "BTS:Jin",
+            "BTS:Jimin",
+            "BTS:J-Hope",
+        ]
+
+        for idol_id in idol_ids:
+            with self.subTest(idol=idol_id):
+                image_path = game.get_default_idol_image_path(idol_id)
+                self.assertIsNotNone(image_path)
+                self.assertTrue(image_path.is_file(), f"Missing PNG for {idol_id}")
 
 
 if __name__ == "__main__":

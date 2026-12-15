@@ -1,10 +1,10 @@
-Place one PNG character image per idol in this folder. Both app copies use this
-same folder; users cannot upload images through the site.
+The idol character PNGs are in this folder's "png" subfolder. Both app copies
+use this same folder; users cannot upload images through the site.
 
-Use the idol's scraped stage name in lowercase, replacing spaces and punctuation
-with underscores, followed by "_photo.png".
+Each filename uses the idol's stage name in lowercase with spaces and
+punctuation removed, followed by a period, the uppercase group name, and ".png".
 
 Examples:
-  Jin       -> jin_photo.png
-  J-Hope    -> j_hope_photo.png
-  Jung Kook -> jung_kook_photo.png
+  Jin (BTS)       -> png/jin.BTS.png
+  J-Hope (BTS)    -> png/jhope.BTS.png
+  Jungkook (BTS)  -> png/jungkook.BTS.png

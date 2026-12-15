@@ -120,20 +120,34 @@ def save_user_mbti(username, user_mbti):
 
 
 def get_default_idol_image_filename(idol_id):
-    _, separator, member_name = idol_id.partition(":")
-    if not separator:
+    group, separator, member_name = idol_id.partition(":")
+    if not separator or group not in KPROFILES_SOURCES:
         return None
-    member_slug = re.sub(r"[^a-z0-9]+", "_", member_name.casefold()).strip("_")
+    member_slug = re.sub(r"[^a-z0-9]+", "", member_name.casefold())
     if not member_slug:
         return None
-    return f"{member_slug}_photo.png"
+    return f"{member_slug}.{group.upper()}.png"
 
 
 def get_default_idol_image_path(idol_id):
     filename = get_default_idol_image_filename(idol_id)
     if filename is None:
         return None
-    return DEFAULT_IDOL_IMAGE_DIR / filename
+    image_directory = DEFAULT_IDOL_IMAGE_DIR / "png"
+    image_path = image_directory / filename
+    if image_path.is_file():
+        return image_path
+    if image_directory.is_dir():
+        return next(
+            (
+                candidate
+                for candidate in image_directory.iterdir()
+                if candidate.is_file()
+                and candidate.name.casefold() == filename.casefold()
+            ),
+            image_path,
+        )
+    return image_path
 
 
 def get_winning_letters(user_mbti):
@@ -432,7 +446,7 @@ def game_player_photo():
     if image_path is None or not image_path.is_file():
         abort(404, description="No image is available for this idol.")
 
-    response = send_from_directory(DEFAULT_IDOL_IMAGE_DIR, image_path.name)
+    response = send_from_directory(image_path.parent, image_path.name)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "private, no-store"
     return response
