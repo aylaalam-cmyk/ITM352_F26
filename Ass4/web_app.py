@@ -1,9 +1,14 @@
 import json
 import os
 import random
+import re
 import threading
+import time
 import webbrowser
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 from flask import (
     Flask,
@@ -35,6 +40,42 @@ DIMENSIONS = {
     "TF": ("T", "F"),
     "JP": ("J", "P"),
 }
+
+KPROFILES_SOURCES = {
+    "CORTIS": "https://kprofiles.com/cortis-members-profile/",
+    "ILLIT": "https://kprofiles.com/illit-members-profile/",
+    "BTS": "https://kprofiles.com/bts-bangtan-boys-members-profile/",
+}
+SCRAPE_CACHE_SECONDS = 3600
+SCRAPE_CACHE = {}
+
+
+class IdolScrapeError(Exception):
+    pass
+
+
+class ProfileTextParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.hidden_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "style"}:
+            self.hidden_depth += 1
+        elif tag in {"br", "p", "div", "li", "h2", "h3", "h4"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style"} and self.hidden_depth:
+            self.hidden_depth -= 1
+        elif tag in {"p", "div", "li", "h2", "h3", "h4"}:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.hidden_depth:
+            self.parts.append(data)
+
 
 def opposite_letter(letter):
     return next(
@@ -85,26 +126,86 @@ def get_winning_letters(user_mbti):
     }
 
 
-def find_idol_match(result_type, idols):
-    exact_match = next(
-        (
-            (name, idol_type)
-            for name, idol_type in idols.items()
-            if idol_type == result_type
-        ),
-        None,
-    )
-    if exact_match is not None:
-        return exact_match, True
+def scrape_group_idols(group, source_url):
+    now = time.monotonic()
+    cached_profiles = SCRAPE_CACHE.get(group)
+    if cached_profiles and cached_profiles[0] > now:
+        return cached_profiles[1]
 
-    closest_match = min(
-        idols.items(),
-        key=lambda idol: sum(
-            user_letter != idol_letter
-            for user_letter, idol_letter in zip(result_type, idol[1])
-        ),
+    idols = _scrape_group_idols(group, source_url)
+    SCRAPE_CACHE[group] = (now + SCRAPE_CACHE_SECONDS, idols)
+    return idols
+
+
+def _scrape_group_idols(group, source_url):
+    request = Request(
+        source_url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; ITM352MBTIQuiz/1.0)"},
     )
-    return closest_match, False
+    try:
+        with urlopen(request, timeout=10) as response:
+            page = response.read().decode("utf-8", errors="replace")
+    except (URLError, TimeoutError) as error:
+        raise IdolScrapeError(f"Could not load {group} MBTI profiles from KProfiles.") from error
+
+    parser = ProfileTextParser()
+    parser.feed(page)
+    text = re.sub(r"[^\S\n]+", " ", "".join(parser.parts))
+    stage_starts = list(re.finditer(r"Stage Name\s*:", text, re.IGNORECASE))
+    idols = []
+
+    for index, stage_start in enumerate(stage_starts):
+        end = stage_starts[index + 1].start() if index + 1 < len(stage_starts) else len(text)
+        member_text = text[stage_start.start():end]
+        name_match = re.search(
+            r"Stage Name\s*:\s*(.*?)\s*(?=(?:"
+            r"Birth Name|English Name|Korean Name|Position(?:\(s\))?|"
+            r"Birthday|Zodiac Sign|MBTI Type)\s*:)",
+            member_text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        mbti_match = re.search(
+            r"MBTI\s+Type\s*:\s*((?:[EI][NS][TF][JP]\s*"
+            r"(?:[/,]\s*[EI][NS][TF][JP]\s*)*))",
+            member_text,
+            re.IGNORECASE,
+        )
+        if not name_match or not mbti_match:
+            continue
+
+        name = re.sub(r"\s*\[[^\]]*\]", "", name_match.group(1))
+        name = re.sub(r"\s*\([^)]*\)", "", name).strip()
+        types = re.findall(r"[EI][NS][TF][JP]", mbti_match.group(1), re.IGNORECASE)
+        if name and types:
+            idols.append(
+                {
+                    "id": f"{group}:{name}",
+                    "group": group,
+                    "name": name,
+                    "types": [idol_type.upper() for idol_type in types],
+                    "source_url": source_url,
+                }
+            )
+
+    if not idols:
+        raise IdolScrapeError(f"No member MBTI profiles were found on the {group} page.")
+    return idols
+
+
+def score_idols(result_type, idols):
+    scored_idols = []
+    for idol in idols:
+        distance = min(
+            sum(
+                user_letter != idol_letter
+                for user_letter, idol_letter in zip(result_type, idol_type)
+            )
+            for idol_type in idol["types"]
+        )
+        scored_idols.append({**idol, "distance": distance})
+
+    best_distance = min(idol["distance"] for idol in scored_idols)
+    return scored_idols, best_distance
 
 
 @app.route("/")
@@ -191,20 +292,60 @@ def results():
     user_mbti = load_user_mbti(session["username"])
     winning_letters = get_winning_letters(user_mbti)
     result_type = "".join(winning_letters.values())
-    match, exact_match = find_idol_match(result_type, MBTI_CONFIG["idols"])
     type_description = MBTI_CONFIG["mbti_types"][result_type]
     result_descriptions = [
         (letter, MBTI_CONFIG["letters"][letter])
         for letter in result_type
     ]
 
+    idols = []
+    scrape_errors = []
+    for group, source_url in KPROFILES_SOURCES.items():
+        try:
+            idols.extend(scrape_group_idols(group, source_url))
+        except IdolScrapeError as error:
+            scrape_errors.append(str(error))
+
+    if not idols:
+        return (
+            render_template(
+                "results.html",
+                result_type=result_type,
+                type_description=type_description,
+                result_descriptions=result_descriptions,
+                idol_options=[],
+                selected_match=None,
+                best_distance=None,
+                scrape_errors=scrape_errors,
+                sources=KPROFILES_SOURCES,
+            ),
+            503,
+        )
+
+    idol_options, best_distance = score_idols(result_type, idols)
+    selected_id = request.args.get("idol")
+    if selected_id:
+        selected_match = next(
+            (idol for idol in idol_options if idol["id"] == selected_id),
+            None,
+        )
+        if selected_match is None:
+            abort(400, description="Choose one of the idol options shown.")
+    else:
+        selected_match = next(
+            idol for idol in idol_options if idol["distance"] == best_distance
+        )
+
     return render_template(
         "results.html",
         result_type=result_type,
         type_description=type_description,
         result_descriptions=result_descriptions,
-        match=match,
-        exact_match=exact_match,
+        idol_options=idol_options,
+        selected_match=selected_match,
+        best_distance=best_distance,
+        scrape_errors=scrape_errors,
+        sources=KPROFILES_SOURCES,
     )
 
 
